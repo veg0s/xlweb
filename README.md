@@ -2,6 +2,9 @@
 
 **xlweb** 把迅雷 Linux 客户端（`com.xunlei.download` 1.0.0.5）自带的下载内核跑成 **无图形界面（headless）常驻服务**，并对外提供 **qBittorrent Web API v2 兼容接口**，让 Sonarr / Radarr / qBittorrent WebUI 等现成工具可以直接把 BT / 磁力任务交给迅雷内核下载。仓库名是 `xlweb`，源码内部沿用了 `xl-qb` 的历史命名。
 
+[![docker](https://github.com/veg0s/xlweb/actions/workflows/docker.yml/badge.svg)](https://github.com/veg0s/xlweb/actions/workflows/docker.yml)
+[![ghcr](https://img.shields.io/badge/ghcr.io-veg0s%2Fxlweb-blue)](https://github.com/veg0s/xlweb/pkgs/container/xlweb)
+
 > 本项目是协议适配层，不包含迅雷源码，也不重新分发迅雷的任何二进制文件。使用前请确认你拥有该 deb 的合法使用授权，并遵守迅雷的服务条款。默认只监听 `127.0.0.1`。
 
 ## 已验证环境
@@ -138,7 +141,7 @@ python3 tests/webui_test.py    # 默认 http://127.0.0.1:18080
 默认只监听 `127.0.0.1`。从开发机访问 VM 上的 WebUI：
 
 ```bash
-ssh -N -L 18080:127.0.0.1:18080 viso@192.168.137.128
+ssh -N -L 18080:127.0.0.1:18080 user@your-vm
 # 浏览器打开 http://127.0.0.1:18080/
 ```
 
