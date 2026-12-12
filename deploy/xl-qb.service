@@ -1,0 +1,20 @@
+[Unit]
+Description=xl-qb: Xunlei kernel headless with qBittorrent-compatible API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/xl-qb
+Environment=ELECTRON_RUN_AS_NODE=1
+Environment=XL_QB_CONFIG=%h/xl-qb/config.json
+Environment=XL_QB_KERNEL_HOME=%h/xl-qb/kernel/opt/apps/com.xunlei.download/files
+Environment=LD_LIBRARY_PATH=%h/xl-qb/kernel/opt/apps/com.xunlei.download/files
+ExecStart=%h/xl-qb/kernel/opt/apps/com.xunlei.download/files/thunder %h/xl-qb/src/server.js --config %h/xl-qb/config.json
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

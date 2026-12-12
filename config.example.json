@@ -1,0 +1,22 @@
+{
+  "host": "127.0.0.1",
+  "port": 8080,
+  "username": "admin",
+  "password": "adminadmin",
+  "apiKey": "",
+  "dataDir": "/var/lib/xl-qb",
+  "downloadDir": "/data/downloads",
+  "savePathRoots": [
+    "/data/downloads"
+  ],
+  "kernelHome": "/opt/xunlei/files",
+  "sdkVersion": "1.0.0.5",
+  "appKey": "bGludXhfdGh1bmRlcgClFwE=",
+  "appName": "linux_thunder",
+  "systemInfo": "",
+  "magnetTimeoutMs": 120000,
+  "pollIntervalMs": 1000,
+  "sessionTtlMs": 86400000,
+  "maxUploadBytes": 20971520,
+  "allowUnauthenticated": false
+}

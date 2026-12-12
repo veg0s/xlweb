@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.deb
+config.json
+config.vm.json
+xl-qb.log
+*.pid
+node_modules/
+.venv/
+.DS_Store

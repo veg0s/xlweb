@@ -1,0 +1,14 @@
+{
+  "name": "xlweb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Headless Xunlei download kernel exposed through a qBittorrent-compatible Web API and web UI",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=8.2.0"
+  },
+  "scripts": {
+    "start": "bash deploy/run-server.sh",
+    "test": "python3 tests/integration.py"
+  }
+}

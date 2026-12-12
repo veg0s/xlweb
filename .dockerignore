@@ -1,0 +1,12 @@
+.git
+.gitignore
+.github
+docs/screenshots
+tests
+**/__pycache__
+**/*.pyc
+*.deb
+config.json
+config.vm.json
+xl-qb.log
+*.pid

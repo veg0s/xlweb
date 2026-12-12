@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>xl-qb</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="login" class="login-wrap">
+    <form id="login-form" class="login-card" autocomplete="on">
+      <div class="brand brand-lg">xl-qb</div>
+      <p class="muted">迅雷内核 · qBittorrent 兼容接口</p>
+      <label>用户名
+        <input id="username" name="username" value="admin" autocomplete="username" required>
+      </label>
+      <label>密码
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit" class="btn btn-primary btn-block">登录</button>
+      <div id="login-error" class="error hidden"></div>
+    </form>
+  </div>
+
+  <div id="app" class="app hidden">
+    <header class="topbar">
+      <div class="brand">xl-qb</div>
+      <div class="speedbar">
+        <span class="speed down" title="下载速度">↓ <b id="speed-down">0 B/s</b></span>
+        <span class="speed up" title="上传速度">↑ <b id="speed-up">0 B/s</b></span>
+        <span class="sep"></span>
+        <span class="muted" id="counts">0 个任务</span>
+      </div>
+      <div class="top-actions">
+        <button id="btn-add" class="btn btn-primary" type="button">＋ 添加</button>
+        <button id="btn-settings" class="btn" type="button">设置</button>
+        <button id="btn-logout" class="btn btn-ghost" type="button">退出</button>
+      </div>
+    </header>
+
+    <main class="main">
+      <div class="listbar">
+        <div class="tabs" id="tabs">
+          <button class="tab active" data-filter="all" type="button">全部</button>
+          <button class="tab" data-filter="downloading" type="button">下载中</button>
+          <button class="tab" data-filter="paused" type="button">已暂停</button>
+          <button class="tab" data-filter="completed" type="button">已完成</button>
+        </div>
+        <input id="search" class="search" type="search" placeholder="搜索任务…">
+      </div>
+
+      <div id="batchbar" class="batchbar hidden">
+        <span id="batch-count" class="batch-count">已选 0 项</span>
+        <button id="batch-pause" class="btn btn-sm" type="button">暂停选中</button>
+        <button id="batch-resume" class="btn btn-sm" type="button">恢复选中</button>
+        <button id="batch-delete" class="btn btn-sm btn-danger" type="button">删除选中</button>
+        <button id="batch-clear" class="btn btn-sm btn-ghost" type="button">取消选择</button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="torrents">
+          <thead>
+            <tr>
+              <th class="col-select"><input id="select-all" type="checkbox" title="全选当前列表" aria-label="全选"></th>
+              <th class="col-name">名称</th>
+              <th class="col-size">大小</th>
+              <th class="col-progress">进度</th>
+              <th class="col-state">状态</th>
+              <th class="col-speed">速度</th>
+              <th class="col-eta">剩余</th>
+              <th class="col-actions">操作</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div id="empty" class="empty hidden">
+          <div class="empty-icon">↓</div>
+          <div>还没有任务</div>
+          <button id="btn-add-empty" class="btn btn-primary" type="button">添加第一个任务</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
