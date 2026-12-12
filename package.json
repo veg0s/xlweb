@@ -2,6 +2,7 @@
   "name": "xlweb",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Headless Xunlei download kernel exposed through a qBittorrent-compatible Web API and web UI",
   "main": "src/server.js",
   "engines": {

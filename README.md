@@ -4,6 +4,7 @@
 
 [![docker](https://github.com/veg0s/xlweb/actions/workflows/docker.yml/badge.svg)](https://github.com/veg0s/xlweb/actions/workflows/docker.yml)
 [![ghcr](https://img.shields.io/badge/ghcr.io-veg0s%2Fxlweb-blue)](https://github.com/veg0s/xlweb/pkgs/container/xlweb)
+[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 > 本项目是协议适配层，不包含迅雷源码，也不重新分发迅雷的任何二进制文件。使用前请确认你拥有该 deb 的合法使用授权，并遵守迅雷的服务条款。默认只监听 `127.0.0.1`。
 
@@ -284,6 +285,12 @@ python3 tests/concurrency_test.py --base http://127.0.0.1:8080 \
 7. **同目录任务使用隐藏暂存目录**：内核不允许两个任务使用同一路径字符串（`9128`）。新任务的数据先写到 `<保存路径>/.incomplet/<hash>/`，完成后用硬链接原子地放到 `<保存路径>/<文件名>`，因此下载中用户目录里看不到临时文件、完成后文件直接出现在目标目录且内核仍可做种；删除任务会清理暂存目录。旧任务/旧版本子目录仍使用 `/dir/.` 等价别名，并在启动时自动平铺回所选目录。
 8. **WebAPI 版本口径**：`webapiVersion` 报 `2.14.1`（qB 5.2 的 key 能力起点），未实现 2.15.x 的 `processInfo`/`pieceAvailability` 等新端点；客户端若依赖这些端点会拿到 404。
 9. **WebUI 是 MVP**：已内置全宽任务列表、真实总进度、多选批量暂停/恢复/删除、添加（含目录选择器）、详情、设置与 API Key 管理；RSS、PT 搜索、单任务限速、做种策略未实现。
+
+## License
+
+xlweb 的源代码采用 [MIT License](LICENSE)，Copyright (c) 2026 veg0s。
+
+MIT 仅覆盖本仓库中的适配层、WebUI、测试与脚本；**不覆盖**迅雷的 deb、`ThunderKernel.node`、`libxl_thunder_sdk.so` 或任何迅雷商标/服务。仓库与镜像均不包含这些专有组件，使用者需自行取得合法授权。qBittorrent 仅作为互操作目标，其代码不包含在本仓库中。详见 [NOTICE.md](NOTICE.md)。
 
 ## 目录
 

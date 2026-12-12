@@ -1,5 +1,10 @@
 FROM ubuntu:22.04
 
+LABEL org.opencontainers.image.title="xlweb" \
+      org.opencontainers.image.description="Headless Xunlei download kernel with a qBittorrent-compatible Web API and WebUI" \
+      org.opencontainers.image.source="https://github.com/veg0s/xlweb" \
+      org.opencontainers.image.licenses="MIT"
+
 ENV DEBIAN_FRONTEND=noninteractive \
     XL_QB_KERNEL_HOME=/opt/xunlei/files \
     XL_QB_CONFIG=/data/config.json \
