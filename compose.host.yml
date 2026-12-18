@@ -1,0 +1,29 @@
+services:
+  xlweb:
+    image: ghcr.io/veg0s/xlweb:latest
+    container_name: xlweb
+    restart: unless-stopped
+    # host 模式：内核的 BT 监听端口与 WebUI/API 都直接使用宿主机网络，不再发布 8080。
+    # 用法：docker compose -f compose.host.yml up -d
+    # 不要与默认的 compose.yml 同时运行（同名容器、同端口会冲突）。
+    network_mode: host
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      SKIP_CHOWN: ${SKIP_CHOWN:-0}
+      # host 模式下服务直接监听宿主机上的 PORT（默认 8080）
+      PORT: ${PORT:-8080}
+      QB_USERNAME: ${QB_USERNAME:-admin}
+      QB_PASSWORD: ${QB_PASSWORD:?复制 .env.example 为 .env 并设置 QB_PASSWORD}
+      SAVE_PATH_ROOTS: ${SAVE_PATH_ROOTS:-/downloads}
+      XLWEB_API_KEY: ${XLWEB_API_KEY:-}
+    volumes:
+      - "${THUNDER_DEB_PATH:?在 .env 中设置 THUNDER_DEB_PATH}:/thunder.deb:ro"
+      - "${DATA_PATH:-./data}:/data"
+      - "${DOWNLOAD_PATH:-./downloads}:/downloads"
+      # 可选：缓存解包后的内核，升级 deb 前删除该卷以强制重新解包
+      # - xlweb-kernel:/opt/xunlei
+
+# 可选：启用上面的内核缓存挂载时，取消下面注释
+# volumes:
+#   xlweb-kernel:

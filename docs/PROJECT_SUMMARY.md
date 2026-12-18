@@ -43,17 +43,18 @@ xlweb/
 
 ### 内核适配
 
-- `initDataBase(dbPath, cb)` → `initDownloadSdk(appName, appKey, sdkVersion, peerId, dataDir, systemInfo, cb)`。
+- `initDataBase(dbPath, cb)` → `initDownloadSdk(appName, appKey, sdkVersion, peerId, dataDir, systemInfo, cb)`；peerId 是 16 字符，`systemInfo` 形如 `Ubuntu 24.04.5 LTS-x86_64`，初始化后还要 `setUserInfo('', '')` 与 `setGlobalExtInfo('isvip=0,viptype=,viplevel=0,userchannel=', false)`（缺少这些初始化时 eD2K 任务报 `114101`）。
 - BT 种子：`parserBtFileInfo(path, cb)` 后用 `createBtTask(torrentPath, savePath, indexes)`，再 `startTask`。
 - 磁力：`createMagnetTask(magnet, metaPath)` → 轮询 `queryBtTaskInfo` 直到拿到元数据 → 解析生成的 `.torrent` → `createBtTask`（内核不会自动为磁力任务建 BT 任务）。
+- eD2K：`createEmuleTask(link, stagingDir, fileName)` + `startTask`；只支持 `ed2k://|file|name|size|md4|/`，元数据/文件名先由本项目解析并生成 qB hash（`sha1('ed2k:' + link)`）。fresh dataDir 下约 45 秒开始下载，暂停/恢复/重启续传通过；与 BT 共用 `.incomplet` 暂存和完成后移动逻辑。
 - 暂停用 `stopTask`；恢复/重启时内核拒绝直接续用已暂停的任务，因此采用 `deleteTask + createBtTask` 重建，保留已下载分片续传。
 - 状态映射：0 无、2 等待、3 下载、5 暂停、7 完成；终态/错误按任务状态映射到 qB 语义。
 
 ### 同目录多任务
 
 - 内核把“相同保存路径字符串”判为重复（错误 `9128`）；等价路径（`/.`、`//`、`../`、符号链接）可通过。
-- 新任务统一使用隐藏暂存：`<savePath>/.incomplet/<hash>/`，完成后硬链接到 `<savePath>/<文件名>`；不 rename，保持做种路径与句柄连续。
-- 下载中最终目录不暴露半成品；删除任务清理最终文件与暂存目录；旧任务继续用 `/dir/.` 别名兼容。
+- 新任务统一使用隐藏暂存：`<savePath>/.incomplet/<hash>/`；内核状态 7 且下载字节达到总大小后，用 `rename(2)` 逐个把文件原子移到 `<savePath>/<文件名>`，再清掉暂存目录、内核边车与空 `.incomplet`。移动后释放内核任务，不再做种（状态仍报 `uploading` 属 qB 兼容语义）。
+- 下载中最终目录不暴露半成品；删除任务清理最终文件与暂存目录；旧任务继续用 `/dir/.` 别名兼容；旧版以硬链接落盘的任务在启动时识别同 inode 并清掉暂存。
 - 目录 API 隐藏 `.incomplet`，且只允许配置的 `savePathRoots` 范围内浏览。
 
 ### 协议与鉴权
@@ -112,7 +113,7 @@ docker run -d --name xlweb \
 
 ## 8. 关键经验
 
-- 先做单变量探针确认内核判重规则，再选“等价别名/暂存+硬链接”而非直接改用户目录布局。
+- 先做单变量探针确认内核判重规则，再选“等价别名/暂存+完成后原子移动”而非直接改用户目录布局；实测内核不会对最终路径已有文件自动校验续种，因此完成后释放内核任务并在文档中明确不做种。
 - 创建/启动返回 0 不等于成功，必须回读任务状态、文件落盘与 inode。
 - 浏览器验收注意原生 `confirm` 会阻塞 CDP；本机沙箱下 headless 浏览器受限时，以真实 VM/浏览器工具取证。
 - 公开仓库前审计并移除内网地址、凭据与私钥；许可证只覆盖原创代码。

@@ -81,3 +81,27 @@ jobs:
           image="$(printf '%s\n' '${{ steps.meta.outputs.tags }}' | head -n1)"
           docker pull "$image"
           docker run --rm "$image" --check
+
+      - name: Test PUID/PGID privilege drop
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            image="xlweb:ci"
+          else
+            image="$(printf '%s\n' '${{ steps.meta.outputs.tags }}' | head -n1)"
+          fi
+          mkdir -p /tmp/fake-kernel
+          cat >/tmp/fake-kernel/thunder <<'EOF'
+          #!/bin/sh
+          echo "RUNNING_UID=$(id -u) RUNNING_GID=$(id -g) HOME=$HOME"
+          EOF
+          chmod 755 /tmp/fake-kernel/thunder
+          for ids in "1000:100" "23456:34567"; do
+            uid="${ids%%:*}"
+            gid="${ids##*:}"
+            out="$(docker run --rm -v /tmp/fake-kernel:/opt/xunlei/files:ro \
+              -e XL_QB_KERNEL_HOME=/opt/xunlei/files \
+              -e PUID="$uid" -e PGID="$gid" -e SKIP_CHOWN=1 "$image")"
+            printf '%s\n' "$out"
+            echo "$out" | grep -q "RUNNING_UID=$uid RUNNING_GID=$gid HOME=/data"
+          done

@@ -20,11 +20,22 @@ Kernel.prototype.modulePath = function () {
 };
 
 Kernel.prototype.loadPeerId = function () {
+  var id = '';
   try {
-    var id = fs.readFileSync(this.cfg.peerIdFile, 'utf8').trim();
-    if (/^[0-9a-f]{40}$/i.test(id)) return id.toLowerCase();
+    id = fs.readFileSync(this.cfg.peerIdFile, 'utf8').trim();
   } catch (e) { /* ignore */ }
-  var generated = util.randomHex(20);
+  if (id) {
+    try {
+      var parsed = JSON.parse(id);
+      if (typeof parsed === 'string') id = parsed;
+    } catch (e) { /* raw text file */ }
+    id = id.trim();
+    // The official Linux client and eD2K protocol use a 16-character peer
+    // id (for example B2DD0788F620007V). xlweb previously generated a
+    // 40-character hex id; keep the official format for the kernel.
+    if (/^[0-9A-Za-z]{16}$/.test(id)) return id;
+  }
+  var generated = util.randomHex(8).toUpperCase();
   util.atomicWriteJson(this.cfg.peerIdFile, generated);
   return generated;
 };
@@ -93,6 +104,17 @@ Kernel.prototype.init = function () {
       }
     });
   }).then(function () {
+    // Mirror the initialization performed by the official Linux client.
+    // Without these calls the eD2K hub query returns an empty package and the
+    // task ends with error 114101 even for valid links.
+    try {
+      if (typeof native.setUserInfo === 'function') native.setUserInfo('', '');
+      if (typeof native.setGlobalExtInfo === 'function') {
+        native.setGlobalExtInfo('isvip=0,viptype=,viplevel=0,userchannel=', false);
+      }
+    } catch (e) {
+      log.warn('set sdk user context failed', util.humanError(e));
+    }
     self.ready = true;
     try { self.version = native.getDownloadSdkVersion(); } catch (e) { self.version = 'unknown'; }
     log.info('kernel ready', { version: self.version, peerId: self.peerId, module: mod });
@@ -172,6 +194,10 @@ Kernel.prototype.createBtTask = function (torrentPath, savePath, indexes) {
 
 Kernel.prototype.createMagnetTask = function (magnet, torrentFilePath) {
   return this.native.createMagnetTask(magnet, torrentFilePath);
+};
+
+Kernel.prototype.createEmuleTask = function (link, savePath, name) {
+  return this.native.createEmuleTask(link, savePath, name);
 };
 
 Kernel.prototype.startTask = function (id) {

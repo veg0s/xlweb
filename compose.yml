@@ -1,0 +1,30 @@
+services:
+  xlweb:
+    image: ghcr.io/veg0s/xlweb:latest
+    container_name: xlweb
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    environment:
+      # 运行服务的数值 UID/GID；需与共享下载目录的其他软件一致
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      SKIP_CHOWN: ${SKIP_CHOWN:-0}
+      # WebUI / qBittorrent 登录账号；密码在 .env 中必填
+      QB_USERNAME: ${QB_USERNAME:-admin}
+      QB_PASSWORD: ${QB_PASSWORD:?复制 .env.example 为 .env 并设置 QB_PASSWORD}
+      # 允许的保存路径根目录（容器内路径，多个用冒号分隔）
+      SAVE_PATH_ROOTS: ${SAVE_PATH_ROOTS:-/downloads}
+      # 可选：固定 qB 5.2 API Key；留空则首次运行自动生成
+      XLWEB_API_KEY: ${XLWEB_API_KEY:-}
+    volumes:
+      # 迅雷 deb 原包，只读挂载；容器启动时自动解包，不随镜像分发
+      - "${THUNDER_DEB_PATH:?在 .env 中设置 THUNDER_DEB_PATH}:/thunder.deb:ro"
+      - "${DATA_PATH:-./data}:/data"
+      - "${DOWNLOAD_PATH:-./downloads}:/downloads"
+      # 可选：缓存解包后的内核，升级 deb 前删除该卷以强制重新解包
+      # - xlweb-kernel:/opt/xunlei
+
+# 可选：启用上面的内核缓存挂载时，取消下面注释
+# volumes:
+#   xlweb-kernel:

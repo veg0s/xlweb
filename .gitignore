@@ -3,6 +3,9 @@ __pycache__/
 *.deb
 config.json
 config.vm.json
+.env
+data/
+downloads/
 xl-qb.log
 *.pid
 node_modules/

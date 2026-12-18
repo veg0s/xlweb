@@ -1,4 +1,5 @@
-FROM ubuntu:22.04
+ARG BASE_IMAGE=ubuntu:22.04
+FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.title="xlweb" \
       org.opencontainers.image.description="Headless Xunlei download kernel with a qBittorrent-compatible Web API and WebUI" \
@@ -10,6 +11,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     XL_QB_CONFIG=/data/config.json \
     DATA_DIR=/data \
     DOWNLOAD_DIR=/downloads \
+    PUID=1000 \
+    PGID=1000 \
     HOST=0.0.0.0 \
     PORT=8080
 
@@ -17,6 +20,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         python3 \
+        gosu \
+        passwd \
         libgtk2.0-0 \
         libgconf-2-4 \
         libnss3 \

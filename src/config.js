@@ -5,6 +5,25 @@ var os = require('os');
 var path = require('path');
 var util = require('./util');
 
+function systemDisplayName() {
+  try {
+    var text = fs.readFileSync('/etc/os-release', 'utf8');
+    var m = text.match(/^PRETTY_NAME="?([^"\n]*)"?$/m);
+    if (m && m[1]) return m[1];
+  } catch (e) { /* ignore */ }
+  try {
+    var child = require('child_process');
+    var name = child.execSync('lsb_release -ds 2>/dev/null', { encoding: 'utf8' }).trim().replace(/^"|"$/g, '');
+    if (name) return name;
+  } catch (e) { /* ignore */ }
+  return 'Linux ' + os.release();
+}
+
+function systemArch() {
+  var arch = os.arch();
+  return ({ x64: 'x86_64', arm64: 'aarch64', ia32: 'i686', arm: 'armv7l' })[arch] || arch;
+}
+
 var DEFAULTS = {
   host: '127.0.0.1',
   port: 8080,
@@ -49,7 +68,7 @@ function load(configPath) {
   if (cfg.savePathRoots.indexOf(cfg.downloadDir) < 0) cfg.savePathRoots.push(cfg.downloadDir);
   cfg.savePathRoots = cfg.savePathRoots.map(function (p) { return path.resolve(p); });
   if (!cfg.systemInfo) {
-    cfg.systemInfo = 'Linux ' + os.release() + ' ' + os.arch();
+    cfg.systemInfo = systemDisplayName() + '-' + systemArch();
   }
   cfg.metaDir = path.join(cfg.dataDir, 'meta');
   cfg.torrentDir = path.join(cfg.dataDir, 'torrents');

@@ -10,6 +10,21 @@ var log = require('./logger');
 
 var STATE_VERSION = 1;
 
+function parseEd2kLink(raw) {
+  var link = String(raw || '').trim();
+  if (!/^ed2k:\/\//i.test(link)) return null;
+  var parts = link.split('|');
+  if (parts.length < 6 || String(parts[1]).toLowerCase() !== 'file') return null;
+  var rawName = parts[2] || '';
+  var size = parseInt(parts[3], 10);
+  var md4 = String(parts[4] || '').toLowerCase();
+  if (!(size > 0) || !/^[0-9a-f]{32}$/.test(md4)) return null;
+  var name = String(rawName).replace(/[\u0000-\u001f\u007f\/\\]/g, '_').replace(/^\.+/, '').trim();
+  if (!name) name = 'ed2k-' + md4;
+  if (name.length > 180) name = name.slice(0, 180);
+  return { link: link, name: name, size: size, md4: md4 };
+}
+
 function TaskManager(cfg, kernel) {
   this.cfg = cfg;
   this.kernel = kernel;
@@ -65,6 +80,12 @@ TaskManager.prototype.normalizeStatePaths = function () {
     if (task.useStaging) {
       task.stagingPath = task.stagingPath || path.join(task.savePath, '.incomplet', task.hash);
       task.finalized = !!task.finalized;
+      // Tasks finalized by older builds were hard-linked into the save path
+      // while the staging copies stayed behind. Move them out and clean up
+      // the staging directory on load as well, before the kernel is rebuilt.
+      if (task.finalized && !task.stagingCleaned) {
+        if (self.finalizeTask(task, { releaseKernel: false })) changed = true;
+      }
     }
   });
   if (changed) this.markDirty();
@@ -158,6 +179,19 @@ TaskManager.prototype.rebuild = function () {
 TaskManager.prototype.rebuildOne = function (task) {
   var self = this;
   if (!task || task.deleted) return Promise.resolve();
+  if (task.finalized && task.stagingCleaned) {
+    // Completed payload lives in savePath and the staging copy is gone. Do
+    // not recreate a kernel task at the removed staging path (that would
+    // download everything again).
+    task.virtualId = 0;
+    task.btAttached = true;
+    task.metaReady = true;
+    task.error = '';
+    return Promise.resolve(0);
+  }
+  if (task.kind === 'ed2k') {
+    return self.ensureEd2kTask(task, !task.paused);
+  }
   if (task.kind === 'magnet') {
     var torrentPath = this.ensureMetaTorrent(task);
     if (torrentPath) {
@@ -201,6 +235,13 @@ TaskManager.prototype.applyMeta = function (task, torrentPath, start) {
 
 TaskManager.prototype.ensureTorrentTask = function (task, start) {
   var self = this;
+  if (task.finalized && task.stagingCleaned) {
+    task.virtualId = 0;
+    task.btAttached = true;
+    task.metaReady = true;
+    task.error = '';
+    return Promise.resolve(0);
+  }
   var parse = task.torrentFile && fs.existsSync(task.torrentFile)
     ? this.kernel.parserBtFileInfo(task.torrentFile)
     : Promise.reject(new Error('torrent file missing: ' + task.torrentFile));
@@ -238,6 +279,45 @@ TaskManager.prototype.ensureMagnetTask = function (task, start) {
   if (start && !task.paused) {
     var rc = this.kernel.startTask(id);
     if (rc !== 0) log.warn('startTask(magnet) returned', rc, task.hash);
+  }
+  this.markDirty();
+  return Promise.resolve(id);
+};
+
+TaskManager.prototype.ensureEd2kTask = function (task, start) {
+  var self = this;
+  if (task.finalized && task.stagingCleaned) {
+    task.virtualId = 0;
+    task.btAttached = true;
+    task.metaReady = true;
+    task.error = '';
+    return Promise.resolve(0);
+  }
+  var stage = task.stagingPath || path.join(task.savePath, '.incomplet', task.hash);
+  task.stagingPath = stage;
+  if (!util.isWithin(task.savePath, stage) || path.basename(path.dirname(stage)) !== '.incomplet') {
+    return Promise.reject(new Error('invalid staging path: ' + stage));
+  }
+  if (!task.ed2kLink || !task.files || !task.files.length) {
+    return Promise.reject(new Error('ed2k task metadata missing'));
+  }
+  util.ensureDir(stage);
+  var id = 0;
+  try {
+    id = this.kernel.createEmuleTask(task.ed2kLink, stage, task.files[0].path);
+  } catch (e) {
+    return Promise.reject(new Error('createEmuleTask failed: ' + util.humanError(e)));
+  }
+  if (!id || id <= 0) return Promise.reject(new Error('createEmuleTask returned ' + id));
+  task.virtualId = id;
+  task.btAttached = true;
+  task.metaReady = true;
+  task.error = '';
+  task.kernelSavePath = stage;
+  log.info('ed2k task created', { hash: task.hash, id: id, start: start, kernelSavePath: stage });
+  if (start && !task.paused) {
+    var rc = this.kernel.startTask(id);
+    if (rc !== 0) log.warn('startTask(ed2k) returned', rc, task.hash);
   }
   this.markDirty();
   return Promise.resolve(id);
@@ -376,11 +456,38 @@ TaskManager.prototype.addMagnet = function (magnet, opts) {
   });
 };
 
+TaskManager.prototype.addEd2k = function (rawLink, opts) {
+  var self = this;
+  opts = opts || {};
+  return this.enqueue(function () {
+    var info = parseEd2kLink(rawLink);
+    if (!info) throw new Error('cannot parse ed2k link');
+    var hash = util.sha1hex('ed2k:' + info.link);
+    if (self.state.tasks[hash]) return self.state.tasks[hash];
+    var task = self.newTask(hash, 'ed2k', opts);
+    task.ed2kLink = info.link;
+    task.name = opts.name || info.name;
+    task.totalSize = info.size;
+    task.files = [{
+      realIndex: 0, fileIndex: 0, size: info.size, offset: 0,
+      name: info.name, path: info.name, selected: true
+    }];
+    task.metaReady = true;
+    self.state.tasks[hash] = task;
+    self.nextRid();
+    return self.ensureEd2kTask(task, !task.paused).then(function () {
+      self.persist();
+      return task;
+    });
+  });
+};
+
 TaskManager.prototype.addUrl = function (rawUrl, opts) {
   var self = this;
   var u = String(rawUrl || '').trim();
   if (!u) return Promise.reject(new Error('empty url'));
   if (util.isMagnet(u)) return this.addMagnet(u, opts);
+  if (/^ed2k:\/\//i.test(u)) return this.addEd2k(u, opts);
   if (/^https?:\/\//i.test(u)) {
     return self.fetchUrl(u).then(function (buf) {
       if (buf.length < 10 || buf[0] !== 0x64) throw new Error('not a torrent file');
@@ -455,6 +562,7 @@ TaskManager.prototype.newTask = function (hash, kind, opts) {
     trackers: [],
     torrentFile: '',
     magnet: '',
+    ed2kLink: '',
     metaFile: '',
     error: '',
     gen: 0
@@ -498,6 +606,15 @@ TaskManager.prototype.resume = function (hashes) {
     var chain = Promise.resolve();
     list.forEach(function (task) {
       chain = chain.then(function () {
+        if (task.finalized && task.stagingCleaned) {
+          // A completed task whose files were moved to savePath has no kernel
+          // task to resume; just clear the paused flag.
+          if (task.paused) {
+            task.paused = false;
+            self.nextRid();
+          }
+          return;
+        }
         if (!task.paused && !task.error && task.virtualId > 0) return;
         task.gen++;
         var oldId = task.virtualId;
@@ -508,6 +625,10 @@ TaskManager.prototype.resume = function (hashes) {
         task.virtualId = 0;
         task.btAttached = false;
         var p;
+        if (task.kind === 'ed2k') {
+          p = self.ensureEd2kTask(task, true);
+          return p.then(function () { self.nextRid(); });
+        }
         var torrentPath = task.kind === 'magnet' ? self.ensureMetaTorrent(task) : task.torrentFile;
         if (task.kind === 'magnet' && !torrentPath) {
           p = self.ensureMagnetTask(task, true);
@@ -595,6 +716,7 @@ TaskManager.prototype.deleteTaskFiles = function (task) {
   if (task.useStaging && task.stagingPath && util.isWithin(task.savePath, task.stagingPath) &&
       path.basename(path.dirname(task.stagingPath)) === '.incomplet') {
     try { rmrf(task.stagingPath); } catch (e) { log.warn('delete staging failed', util.humanError(e)); }
+    removeEmptyStagingRoot(task.stagingPath);
   }
 };
 
@@ -607,6 +729,15 @@ function rmrf(p) {
   }
   fs.readdirSync(p).forEach(function (name) { rmrf(path.join(p, name)); });
   try { fs.rmdirSync(p); } catch (e) { /* ignore */ }
+}
+
+function removeEmptyStagingRoot(stagingPath) {
+  if (!stagingPath) return;
+  var parent = path.dirname(stagingPath);
+  if (path.basename(parent) !== '.incomplet') return;
+  try {
+    if (fs.existsSync(parent) && fs.readdirSync(parent).length === 0) fs.rmdirSync(parent);
+  } catch (e) { /* ignore */ }
 }
 
 TaskManager.prototype.resolveHashes = function (hashes) {
@@ -700,7 +831,7 @@ TaskManager.prototype.applySnapshot = function (task, snap, now) {
       task.error = 'magnet metadata timeout';
     }
   }
-  if (task.useStaging && task.btAttached && !task.finalized) this.maybeFinalize(task);
+  if (task.useStaging && task.btAttached && !(task.finalized && task.stagingCleaned)) this.maybeFinalize(task);
   this.markDirty();
 };
 
@@ -713,46 +844,107 @@ TaskManager.prototype.maybeFinalize = function (task) {
   this.finalizeTask(task);
 };
 
-// Link completed files from the hidden staging directory into the visible
-// save path. Hard links keep the kernel's seeding path intact while the final
-// entry appears atomically in the user's directory; no data is copied.
-TaskManager.prototype.finalizeTask = function (task) {
+// Move completed files from the hidden staging directory into the visible
+// save path with rename(2). Both directories are on the same filesystem, so
+// every file appears atomically and no data is copied. The kernel task that
+// pointed at the old staging path is released afterwards; completed tasks are
+// restored from state on restart without being downloaded again.
+TaskManager.prototype.finalizeTask = function (task, opts) {
+  opts = opts || {};
   var stage = task.stagingPath;
-  if (!stage || !util.isWithin(task.savePath, stage)) return;
-  var pending = 0;
-  var conflicts = 0;
+  if (!stage || !util.isWithin(task.savePath, stage)) return false;
+  if (path.basename(path.dirname(stage)) !== '.incomplet') return false;
+  if (!task.files || !task.files.length) return false;
   var self = this;
+  var moves = [];
+  var pending = [];
+  var conflicts = [];
   task.files.forEach(function (f) {
     var rel = f.path || f.name;
-    var src = path.join(stage, rel);
-    var dst = path.join(task.savePath, rel);
-    if (!util.isWithin(task.savePath, dst)) return;
+    if (!rel) return;
+    var src = path.resolve(stage, rel);
+    var dst = path.resolve(task.savePath, rel);
+    if (!util.isWithin(stage, src) || !util.isWithin(task.savePath, dst)) return;
     var sst;
-    try { sst = fs.statSync(src); } catch (e) { pending++; return; }
+    try { sst = fs.statSync(src); } catch (e) { pending.push(rel); return; }
     if (!sst.isFile()) return;
     var dstSt = null;
     try { dstSt = fs.statSync(dst); } catch (e) { /* absent */ }
     if (dstSt) {
-      if (dstSt.isFile() && dstSt.size === sst.size) return;
-      conflicts++;
+      // Already hard-linked by an older finalize (or this move already
+      // happened): just remove the staging entry below.
+      if (dstSt.isFile() && dstSt.dev === sst.dev && dstSt.ino === sst.ino) {
+        moves.push({ rel: rel, existing: true });
+        return;
+      }
+      conflicts.push(rel);
       return;
     }
-    try {
-      util.ensureDir(path.dirname(dst));
-      fs.linkSync(src, dst);
-    } catch (e) {
-      conflicts++;
-      log.warn('finalize link failed', { hash: task.hash, src: src, dst: dst, error: util.humanError(e) });
-      return;
-    }
+    moves.push({ rel: rel, existing: false });
   });
-  if (pending === 0 && conflicts === 0) {
-    task.finalized = true;
-    task.finalizedOn = Math.floor(Date.now() / 1000);
-    log.info('task finalized', { hash: task.hash, files: task.files.length, savePath: task.savePath });
-  } else {
-    log.warn('task finalize incomplete', { hash: task.hash, pending: pending, conflicts: conflicts });
+  if (pending.length || conflicts.length) {
+    log.warn('task finalize incomplete', { hash: task.hash, pending: pending.length, conflicts: conflicts.length });
+    return false;
   }
+
+  var moved = [];
+  try {
+    moves.forEach(function (m) {
+      var src = path.join(stage, m.rel);
+      var dst = path.join(task.savePath, m.rel);
+      if (m.existing) {
+        fs.unlinkSync(src);
+      } else {
+        util.ensureDir(path.dirname(dst));
+        fs.renameSync(src, dst);
+      }
+      moved.push(m);
+    });
+  } catch (e) {
+    // Best effort rollback: put already moved files back under staging.
+    moved.forEach(function (m) {
+      var src = path.join(stage, m.rel);
+      var dst = path.join(task.savePath, m.rel);
+      try {
+        if (m.existing) {
+          util.ensureDir(path.dirname(src));
+          fs.linkSync(dst, src);
+        } else {
+          fs.renameSync(dst, src);
+        }
+      } catch (rollbackError) {
+        log.warn('finalize rollback failed', { hash: task.hash, path: dst, error: util.humanError(rollbackError) });
+      }
+    });
+    log.warn('task finalize move failed', { hash: task.hash, error: util.humanError(e) });
+    return false;
+  }
+
+  // The payload entries are moved; remove kernel sidecars and now-empty
+  // staging directories. A residual hidden sidecar must not block the task
+  // from being marked complete (otherwise every poll would retry forever).
+  // Record it in state for diagnostics and still release the kernel task.
+  try { rmrf(stage); } catch (e) { log.warn('remove staging failed', task.hash, util.humanError(e)); }
+  removeEmptyStagingRoot(stage);
+  var residual = fs.existsSync(stage);
+  if (residual) log.warn('staging directory not empty after finalize', { hash: task.hash, stage: stage });
+
+  var oldId = task.virtualId;
+  task.virtualId = 0;
+  task.gen++;
+  task.finalized = true;
+  if (!task.finalizedOn) task.finalizedOn = Math.floor(Date.now() / 1000);
+  task.stagingCleaned = true;
+  task.stagingResidual = residual;
+  task.kernelSavePath = task.savePath;
+  task.btAttached = true;
+  task.error = '';
+  if (opts.releaseKernel !== false && oldId > 0) {
+    try { self.kernel.stopTask(oldId); } catch (e) { /* ignore */ }
+    try { self.kernel.deleteTask(oldId); } catch (e) { /* ignore */ }
+  }
+  log.info('task finalized', { hash: task.hash, files: task.files.length, savePath: task.savePath });
+  return true;
 };
 
 TaskManager.prototype.attachMeta = function (task) {

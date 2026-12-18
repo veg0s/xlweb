@@ -464,8 +464,8 @@
       '<label><input type="radio" name="add-mode" value="file"> 种子文件</label>' +
       '</div>' +
       '<div id="add-url-panel" class="field">' +
-      '<label>磁力链接 / HTTP / .torrent URL（一行一个）</label>' +
-      '<textarea id="add-urls" placeholder="magnet:?xt=urn:btih:..."></textarea>' +
+      '<label>磁力 / eD2K / HTTP / .torrent URL（一行一个）</label>' +
+      '<textarea id="add-urls" placeholder="magnet:?xt=urn:btih:... 或 ed2k://|file|..."></textarea>' +
       '</div>' +
       '<div id="add-file-panel" class="field hidden">' +
       '<label>选择 .torrent 文件</label>' +

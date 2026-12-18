@@ -1,6 +1,6 @@
 # xlweb
 
-**xlweb** 把迅雷 Linux 客户端（`com.xunlei.download` 1.0.0.5）自带的下载内核跑成 **无图形界面（headless）常驻服务**，并对外提供 **qBittorrent Web API v2 兼容接口**，让 Sonarr / Radarr / qBittorrent WebUI 等现成工具可以直接把 BT / 磁力任务交给迅雷内核下载。仓库名是 `xlweb`，源码内部沿用了 `xl-qb` 的历史命名。
+**xlweb** 把迅雷 Linux 客户端（`com.xunlei.download` 1.0.0.5）自带的下载内核跑成 **无图形界面（headless）常驻服务**，并对外提供 **qBittorrent Web API v2 兼容接口**，让 Sonarr / Radarr / qBittorrent WebUI 等现成工具可以直接把 BT / 磁力 / eD2K 任务交给迅雷内核下载。仓库名是 `xlweb`，源码内部沿用了 `xl-qb` 的历史命名。
 
 [![docker](https://github.com/veg0s/xlweb/actions/workflows/docker.yml/badge.svg)](https://github.com/veg0s/xlweb/actions/workflows/docker.yml)
 [![ghcr](https://img.shields.io/badge/ghcr.io-veg0s%2Fxlweb-blue)](https://github.com/veg0s/xlweb/pkgs/container/xlweb)
@@ -16,7 +16,7 @@
 | 内核运行时 | deb 自带 `thunder`（Electron 1.8.6，`ELECTRON_RUN_AS_NODE=1` 时是 Node 8.2.1 / V8 5.9） |
 | 迅雷内核 | `resources/bin/ThunderKernel.node`，SDK 版本 `6.0821.160.5` |
 | 图形环境 | 不需要 X11 / Xvfb / Wayland |
-| 实测 | Ubuntu 26.04.1 种子（6,482,409,472 字节）BT 直下、磁力元数据、暂停/恢复、删除、重启续传全部通过 |
+| 实测 | Ubuntu 26.04.1 种子（6,482,409,472 字节）BT 直下、磁力元数据、暂停/恢复、删除、重启续传全部通过；Windows 7 eD2K 链接可开始下载（首包约 45 秒），暂停/恢复/重启续传通过 |
 
 ## 架构
 
@@ -69,7 +69,9 @@ bash ~/xl-qb/start.sh      # 或 systemctl --user start xl-qb
 
 ## Docker
 
-镜像只包含 xlweb 适配层、WebUI 和运行时依赖，**不包含、也不重新分发迅雷的 deb / 内核二进制**。启动时把合法的 deb 挂到 `/thunder.deb`，容器会自动解包到 `/opt/xunlei`；也可以挂载已解包的 `files` 目录。
+镜像只包含 xlweb 适配层、WebUI 和运行时依赖，**不包含、也不重新分发迅雷的 deb / 内核二进制**。把合法的 deb 原包以 volume 挂到 `/thunder.deb`（或把存放 deb 的目录挂到 `/thunder`），容器启动时会以 root 自动解包到 `/opt/xunlei`，随后按 `PUID:PGID` 降权运行服务，不需要手动解包。
+
+`PUID` / `PGID` 默认是 `1000` / `1000`，可设成与本机其他下载器或共享该目录的软件相同的数值（例如 `1000:100`）。首次启动会把 `/data`、`/downloads` 与解包后的内核目录的属主改为 `PUID:PGID`；已有大文件库不希望递归 chown 时可设 `SKIP_CHOWN=1`，此时需要自己保证目录对该 UID/GID 可写。
 
 ```bash
 docker run -d --name xlweb \
@@ -77,25 +79,33 @@ docker run -d --name xlweb \
   -v /path/com.xunlei.download_1.0.0.5_amd64.deb:/thunder.deb:ro \
   -v xlweb-data:/data \
   -v /path/downloads:/downloads \
+  -e PUID=1000 \
+  -e PGID=100 \
   -e QB_USERNAME=admin \
   -e QB_PASSWORD='change-me' \
   ghcr.io/veg0s/xlweb:latest
 ```
 
 ```bash
-# 已经解包过内核时
+# 也可以挂载 deb 所在目录；容器会自动寻找其中的 *.deb
 docker run -d --name xlweb \
   -p 8080:8080 \
-  -v /path/to/extracted/files:/opt/xunlei/files:ro \
-  -e XL_QB_KERNEL_HOME=/opt/xunlei/files \
+  -v /path/to/debs:/thunder:ro \
   -v xlweb-data:/data \
   -v /path/downloads:/downloads \
+  -e PUID=1000 -e PGID=100 \
   ghcr.io/veg0s/xlweb:latest
 ```
 
+不需要先手动解包。若想缓存解包结果以减少每次启动的解包时间，可再挂一个命名卷 `-v xlweb-kernel:/opt/xunlei`；升级 deb 前删除该卷即可强制重新解包。也可继续挂载已解包的 `files` 目录（`-v /path/to/extracted/files:/opt/xunlei/files:ro -e XL_QB_KERNEL_HOME=/opt/xunlei/files`）。
+
+> 不要同时使用 `docker run --user`：入口脚本需要 root 解包 deb、修正属主，再切换到 `PUID:PGID`。若容器以非 root 启动，入口会忽略 PUID/PGID 且无法解包 `.deb`，只能使用已经解包的只读内核目录。
+
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `THUNDER_DEB` | `/thunder.deb` | deb 路径；`/thunder.deb` 不存在时必须挂载或改用内核目录 |
+| `PUID` / `PGID` | `1000` / `1000` | 运行服务的数值 UID/GID；需与共享下载目录的其他软件一致 |
+| `SKIP_CHOWN` | `0` | 设为 `1` 跳过对 `/data`、`/downloads`、内核目录的递归 chown |
+| `THUNDER_DEB` | `/thunder.deb` | deb 文件或包含 deb 的目录；默认还会自动扫描 `/thunder/*.deb` |
 | `XL_QB_KERNEL_HOME` | `/opt/xunlei/files` | 已解包的 `files` 目录 |
 | `DATA_DIR` | `/data` | SQLite、`state.json`、API Key |
 | `DOWNLOAD_DIR` | `/downloads` | 默认下载目录 |
@@ -108,9 +118,43 @@ docker run -d --name xlweb \
 # 验证镜像入口与运行时
 docker run --rm ghcr.io/veg0s/xlweb:latest --check
 
+# 验证入口能按指定 UID/GID 降权（用假内核快速检查，不会下载）
+mkdir -p /tmp/fake-kernel && printf '#!/bin/sh\nid -u; id -g; echo "$HOME"\n' >/tmp/fake-kernel/thunder && chmod +x /tmp/fake-kernel/thunder
+docker run --rm -v /tmp/fake-kernel:/opt/xunlei/files:ro \
+  -e XL_QB_KERNEL_HOME=/opt/xunlei/files -e PUID=1000 -e PGID=100 -e SKIP_CHOWN=1 \
+  ghcr.io/veg0s/xlweb:latest
+
 # 查看日志（首次启动会打印自动生成的 API Key）
 docker logs -f xlweb
 ```
+
+### Docker Compose 示例
+
+仓库根目录提供 [compose.yml](compose.yml) 和 [.env.example](.env.example)：
+
+```bash
+cp .env.example .env
+# 编辑 .env：至少设置 QB_PASSWORD、PUID/PGID，并让 THUNDER_DEB_PATH 指向 deb 原包
+docker compose up -d
+docker compose logs -f xlweb
+```
+
+`compose.yml` 直接读取 `.env`：`PUID`/`PGID` 默认 `1000:1000`，`THUNDER_DEB_PATH` 支持相对 compose.yml 的路径或绝对路径，默认数据目录和下载目录是 `./data`、`./downloads`。`.env` 已加入 `.gitignore`，不要提交真实密码或 API Key。未设置 `QB_PASSWORD` 时 compose 会直接报错，不会用默认密码启动。
+
+### host 网络模式
+
+默认的 [compose.yml](compose.yml) 使用 bridge 网络，只有 WebUI/API 的 8080 被发布；一般下载场景已可使用。如果希望 BT 入站连接使用宿主机端口、或避免端口映射，可改用 [compose.host.yml](compose.host.yml)：
+
+```bash
+# 先停掉桥接模式，再启动 host 模式
+docker compose down
+docker compose -f compose.host.yml up -d
+docker compose -f compose.host.yml logs -f xlweb
+```
+
+- host 模式使用 `network_mode: host`，`ports` 被忽略；服务直接监听 `.env` 里的 `PORT`（默认 8080），WebUI 就是 `http://宿主机IP:8080/`。桥接模式仍使用 `WEB_PORT` 作为宿主机入口端口；两个端口变量互不影响。
+- 只运行其中一种模式。两个文件的服务名和容器名都是 `xlweb`，同时启动会冲突；切换前先 `docker compose down`（host 文件同样可 `-f compose.host.yml down`）。
+- host 模式只有 Linux 支持；Docker Desktop（macOS/Windows）请继续使用默认 bridge 模式。
 
 镜像由 GitHub Actions 在 push 到 `main`、打 `v*` tag 或手动触发时构建并推送到 GHCR；PR 只构建不推送。首次推送后，GHCR package 默认是 private，需要在 GitHub 的 package 设置里改为 public 才能匿名拉取。
 
@@ -121,7 +165,7 @@ docker logs -f xlweb
 - 任务列表：状态筛选、名称搜索、进度/速度/剩余时间，每 2 秒自动刷新；进度条下方显示真实“已下载 / 总大小”；
 - 批量操作：行内复选框 + 全选，支持批量暂停、批量恢复、批量删除（可选同时删除文件）；
 - 布局：主内容全宽铺满浏览器；表格固定列宽比例（名称自适应、大小 9%、进度 18%、状态 10%、速度 9%、剩余 8%、操作 150px），操作列两个按钮固定一行；过长任务名以省略号截断，窄屏表格横向滚动而不是挤压列；
-- 添加：磁力/HTTP/.torrent URL，或上传 `.torrent` 文件，可指定保存路径（**目录选择器**，支持新建文件夹）、添加后暂停；
+- 添加：磁力/eD2K/HTTP/.torrent URL，或上传 `.torrent` 文件，可指定保存路径（**目录选择器**，支持新建文件夹）、添加后暂停；
 - 操作：暂停/继续、删除（可选同时删除文件）；
 - 详情：文件列表、保存路径、大小、分享率、添加时间；内核未提供分文件进度，详情里不再展示伪进度；
 - 设置：全局限速、API Key 展示/复制/轮换/删除（Key 持久化在 `dataDir/api-key`，关闭再打开仍显示）、账号信息。
@@ -132,7 +176,7 @@ docker logs -f xlweb
 
 ![设置与 API Key](docs/screenshots/webui-settings-apikey.png)
 
-> **同一保存目录的并发任务**：迅雷内核拒绝两个任务使用同一个路径字符串（`XL_CreateBTTask` 返回 `9128`），表现为第二个任务一直“等待中”。xl-qb 现在把每个任务的未完成数据放在 `<保存路径>/.incomplet/<hash>/` 隐藏暂存目录：内核可任意使用唯一子目录，用户目录里始终干净；任务完成后用**硬链接**把文件原子地链接到 `<保存路径>/<文件名>`（不复制数据、保留做种路径），删除任务时同时清理暂存目录。旧任务和旧版本的子目录仍走等价路径别名（`/dir`、`/dir/.`……）兼容，启动时会把旧版本创建的子目录任务平铺回所选目录。目录选择器受 `savePathRoots` 白名单限制。
+> **同一保存目录的并发任务**：迅雷内核拒绝两个任务使用同一个路径字符串（`XL_CreateBTTask` 返回 `9128`），表现为第二个任务一直“等待中”。xl-qb 把每个任务的未完成数据放在 `<保存路径>/.incomplet/<hash>/` 隐藏暂存目录：内核可任意使用唯一子目录，用户目录里始终干净。任务真正完成后（内核状态 7 且下载字节达到总大小），用同一文件系统内的 `rename(2)` 把每个文件原子地移动到 `<保存路径>/<文件名>`，再清掉 `.incomplet/<hash>/` 中的内核边车与空目录（若没有别的任务在暂存则连 `.incomplet` 一起删除）；不复制数据，也不向用户目录暴露半成品。移动后内核任务会被释放，不继续做种。旧版本留下的硬链接暂存文件会在启动时识别同 inode 并清理暂存。旧任务和旧版本的子目录仍走等价路径别名（`/dir`、`/dir/.`……）兼容，启动时会把旧版本创建的子目录任务平铺回所选目录。目录选择器受 `savePathRoots` 白名单限制。
 
 ```bash
 # VM 上验证 WebUI 与 API
@@ -267,7 +311,7 @@ python3 tests/apikey_test.py --base http://127.0.0.1:8080 \
   --username admin --password adminadmin
 ```
 
-并发与目录选择器（`.incomplet` 暂存、路径别名兼容、目录白名单）：
+并发与目录选择器（`.incomplet` 暂存、完成后原子移动与清理、路径别名兼容、目录白名单）：
 
 ```bash
 python3 tests/concurrency_test.py --base http://127.0.0.1:8080 \
@@ -277,14 +321,15 @@ python3 tests/concurrency_test.py --base http://127.0.0.1:8080 \
 ## 已知限制
 
 1. **分文件进度不可用**：内核只给整体 `downloadSize`，未暴露分文件已下载字节；WebUI 只展示任务总进度与真实“已下载 / 总大小”，详情页不再展示按全局比例伪造的分文件进度。
-2. **上传/做种统计缺失**：`uploaded`、`ratio`、`upspeed` 恒为 0；不支持强制做种/限速到单任务。
+2. **上传/做种统计缺失，完成后不继续做种**：`uploaded`、`ratio`、`upspeed` 恒为 0；不支持强制做种/单任务限速。为把文件从隐藏暂存区移出并清理暂存，任务完成后会释放内核任务（不再做种）；WebUI/API 仍按 qBittorrent 语义显示为“做种中/uploading”，这是兼容状态而非真实上传。
 3. **不支持账号登录**：匿名运行；迅雷账号的离线/加速/会员通道未接入，速度受匿名策略影响。
 4. **重启后暂停任务进度显示 0**：暂停任务重建时内核不返回已下载量，恢复后进度会回到实际值。
 5. **Node 8 EOL**：运行时来自 Electron 1.8.6，仅用于加载官方内核；不要在公网暴露，建议反向代理 + 认证。
 6. **专有组件**：`ThunderKernel.node` 与 `libxl_thunder_sdk.so` 为迅雷所有；本项目不分发它们，仅调用本机已安装的 deb 内容。
-7. **同目录任务使用隐藏暂存目录**：内核不允许两个任务使用同一路径字符串（`9128`）。新任务的数据先写到 `<保存路径>/.incomplet/<hash>/`，完成后用硬链接原子地放到 `<保存路径>/<文件名>`，因此下载中用户目录里看不到临时文件、完成后文件直接出现在目标目录且内核仍可做种；删除任务会清理暂存目录。旧任务/旧版本子目录仍使用 `/dir/.` 等价别名，并在启动时自动平铺回所选目录。
+7. **同目录任务使用隐藏暂存目录**：内核不允许两个任务使用同一路径字符串（`9128`）。新任务的数据先写到 `<保存路径>/.incomplet/<hash>/`，完成后用 `rename(2)` 逐个把文件原子移到 `<保存路径>/<文件名>`（同一文件系统内不复制数据），随即清理暂存目录与内核边车；移动后内核任务被释放，不继续做种。下载中用户目录里看不到临时文件，完成后 `.incomplet` 不会残留（除非还有其他下载中的任务）。删除任务会同时清理最终文件与暂存目录。旧任务/旧版本子目录仍使用 `/dir/.` 等价别名，并在启动时自动平铺回所选目录。
 8. **WebAPI 版本口径**：`webapiVersion` 报 `2.14.1`（qB 5.2 的 key 能力起点），未实现 2.15.x 的 `processInfo`/`pieceAvailability` 等新端点；客户端若依赖这些端点会拿到 404。
 9. **WebUI 是 MVP**：已内置全宽任务列表、真实总进度、多选批量暂停/恢复/删除、添加（含目录选择器）、详情、设置与 API Key 管理；RSS、PT 搜索、单任务限速、做种策略未实现。
+10. **eD2K 支持范围**：已支持 `ed2k://|file|文件名|大小|MD4|/` 文件链接（API `urls=` 或 WebUI 添加），走内核 `createEmuleTask`。内核按官方 Linux 客户端的格式初始化：16 字符 peerId、`Ubuntu xx.xx-x86_64` 形式的系统标识，并在初始化后调用 `setUserInfo` / `setGlobalExtInfo`；缺少这些初始化时云查询返回空包、任务报 `114101` 并 Fail（xlweb 已自动处理）。首次获取源约需 45–90 秒，期间显示 `stalledDL` 属正常；仅支持 eD2K 文件链接，不支持 eD2K 服务器/搜索/part 文件；eD2K 任务同样使用 `.incomplet` 暂存并在完成后移动到保存目录。完整下载后的 finalize 路径与 BT 共用同一代码，但未用 3GB 链接等到下载完成再验证。
 
 ## License
 
